@@ -2,6 +2,8 @@
 
 SFM captures selected files in a filesystem vault and installs every vault payload on another machine. It preserves permissions, symlinks, and empty directories, with ordered selection rules and direct source-to-destination comparisons. It supports macOS and Linux.
 
+[Project history](HISTORY.md).
+
 ## Quick start
 
 Install Go 1.27.1, then run `make build`. The executable is `bin/sfm`.
