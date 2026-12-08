@@ -96,6 +96,21 @@ func (f gitFixture) commit(path, msg string) {
 	gitRun(f.t, f.repo, "commit", "-q", "-m", msg)
 }
 
+func (f gitFixture) commitAll(msg string) {
+	f.t.Helper()
+	gitRun(f.t, f.repo, "add", "-A")
+	gitRun(f.t, f.repo, "commit", "-q", "-m", msg)
+}
+
+func (f gitFixture) headSHA() string {
+	f.t.Helper()
+	cmd := exec.Command("git", "-C", f.repo, "rev-parse", "HEAD")
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	out, e := cmd.Output()
+	mustT(f.t, e)
+	return strings.TrimSpace(string(out))
+}
+
 func (f gitFixture) run(args ...string) (int, string, string) {
 	f.t.Helper()
 	var out, errOut strings.Builder
@@ -103,7 +118,7 @@ func (f gitFixture) run(args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-func TestHistoryListsScopedCommits(t *testing.T) {
+func TestLogListsScopedCommits(t *testing.T) {
 	f := setupGit(t, true)
 	f.write(filepath.Join(f.vault, ".agents", "skills", "alpha"), "one\n")
 	f.write(filepath.Join(f.vault, ".agents", "skills", "beta"), "two\n")
@@ -112,14 +127,14 @@ func TestHistoryListsScopedCommits(t *testing.T) {
 	agents := filepath.Join(f.home, ".agents")
 	mustT(t, os.MkdirAll(agents, 0700))
 	chdir(t, agents)
-	code, out, errOut := f.run("history")
+	code, out, errOut := f.run("log")
 	requireCodeT(t, 0, code, out, errOut)
 	if !strings.Contains(out, "alpha: add") || !strings.Contains(out, "beta: add") {
-		t.Fatalf("history output missing commits: %q", out)
+		t.Fatalf("log output missing commits: %q", out)
 	}
 }
 
-func TestHistoryLimit(t *testing.T) {
+func TestLogLimit(t *testing.T) {
 	f := setupGit(t, true)
 	f.write(filepath.Join(f.vault, ".agents", "skills", "alpha"), "one\n")
 	f.commit("vault/.agents/skills/alpha", "first")
@@ -128,7 +143,7 @@ func TestHistoryLimit(t *testing.T) {
 	agents := filepath.Join(f.home, ".agents")
 	mustT(t, os.MkdirAll(agents, 0700))
 	chdir(t, agents)
-	code, out, errOut := f.run("history", "1")
+	code, out, errOut := f.run("log", "1")
 	requireCodeT(t, 0, code, out, errOut)
 	if strings.Contains(out, "first") {
 		t.Fatalf("limit did not apply: %q", out)
@@ -190,12 +205,117 @@ func TestDiffScopedToFolder(t *testing.T) {
 	}
 }
 
+func TestShowScopesToFolder(t *testing.T) {
+	f := setupGit(t, true)
+	f.write(filepath.Join(f.vault, ".agents", "skills", "alpha"), "one\n")
+	f.write(filepath.Join(f.vault, ".config", "app", "settings"), "x\n")
+	f.commitAll("alpha and settings: add")
+	f.write(filepath.Join(f.vault, ".agents", "skills", "alpha"), "two\n")
+	f.write(filepath.Join(f.vault, ".config", "app", "settings"), "y\n")
+	f.commitAll("show: touch both folders")
+	sha := f.headSHA()
+	agents := filepath.Join(f.home, ".agents")
+	mustT(t, os.MkdirAll(agents, 0700))
+	chdir(t, agents)
+	code, out, errOut := f.run("show", sha)
+	requireCodeT(t, 0, code, out, errOut)
+	if !strings.Contains(out, "show: touch both folders") {
+		t.Fatalf("show output missing commit header: %q", out)
+	}
+	if !strings.Contains(out, "-one") || !strings.Contains(out, "+two") {
+		t.Fatalf("show output missing scoped changes: %q", out)
+	}
+	if strings.Contains(out, "settings") {
+		t.Fatalf("show leaked unscoped file: %q", out)
+	}
+}
+
+func TestShowAcceptsHeadToken(t *testing.T) {
+	f := setupGit(t, true)
+	f.write(filepath.Join(f.vault, ".agents", "skills", "alpha"), "one\n")
+	f.commit("vault/.agents/skills/alpha", "alpha: add")
+	agents := filepath.Join(f.home, ".agents")
+	mustT(t, os.MkdirAll(agents, 0700))
+	chdir(t, agents)
+	code, out, errOut := f.run("show", "1")
+	requireCodeT(t, 0, code, out, errOut)
+	if !strings.Contains(out, "alpha: add") || !strings.Contains(out, "+one") {
+		t.Fatalf("show 1 output missing HEAD commit: %q", out)
+	}
+}
+
+func TestShowRejectsWorkingTreeRef(t *testing.T) {
+	f := setupGit(t, true)
+	agents := filepath.Join(f.home, ".agents")
+	mustT(t, os.MkdirAll(agents, 0700))
+	chdir(t, agents)
+	code, out, errOut := f.run("show", "0")
+	requireCodeT(t, 2, code, out, errOut)
+	if !strings.Contains(errOut, "working tree") {
+		t.Fatalf("expected working-tree error, got: %q", errOut)
+	}
+}
+
+func TestShowWithoutFolderChanges(t *testing.T) {
+	f := setupGit(t, true)
+	f.write(filepath.Join(f.vault, ".agents", "skills", "alpha"), "one\n")
+	f.commit("vault/.agents/skills/alpha", "alpha: add")
+	f.write(filepath.Join(f.vault, ".config", "app", "settings"), "x\n")
+	f.commit("vault/.config/app/settings", "settings: add")
+	sha := f.headSHA()
+	agents := filepath.Join(f.home, ".agents")
+	mustT(t, os.MkdirAll(agents, 0700))
+	chdir(t, agents)
+	code, out, errOut := f.run("show", sha)
+	requireCodeT(t, 0, code, out, errOut)
+	if !strings.Contains(out, "no changes in this folder") {
+		t.Fatalf("expected no-changes note, got: %q", out)
+	}
+	if strings.Contains(out, "settings") {
+		t.Fatalf("show leaked unscoped file: %q", out)
+	}
+}
+
+func TestFullShowsWholeCommit(t *testing.T) {
+	f := setupGit(t, true)
+	f.write(filepath.Join(f.vault, ".agents", "skills", "alpha"), "one\n")
+	f.write(filepath.Join(f.vault, ".config", "app", "settings"), "x\n")
+	f.commitAll("full: touch both folders")
+	sha := f.headSHA()
+	agents := filepath.Join(f.home, ".agents")
+	mustT(t, os.MkdirAll(agents, 0700))
+	chdir(t, agents)
+	code, out, errOut := f.run("full", sha)
+	requireCodeT(t, 0, code, out, errOut)
+	if !strings.Contains(out, "full: touch both folders") {
+		t.Fatalf("full output missing commit header: %q", out)
+	}
+	if !strings.Contains(out, "skills/alpha") || !strings.Contains(out, "app/settings") {
+		t.Fatalf("full output missing whole-commit files: %q", out)
+	}
+}
+
+func TestFullDoesNotRequireTrackedFolder(t *testing.T) {
+	f := setupGit(t, true)
+	f.write(filepath.Join(f.vault, ".agents", "skills", "alpha"), "one\n")
+	f.commit("vault/.agents/skills/alpha", "alpha: add")
+	sha := f.headSHA()
+	other := filepath.Join(f.home, "other")
+	mustT(t, os.MkdirAll(other, 0700))
+	chdir(t, other)
+	code, out, errOut := f.run("full", sha)
+	requireCodeT(t, 0, code, out, errOut)
+	if !strings.Contains(out, "alpha: add") {
+		t.Fatalf("full output missing commit: %q", out)
+	}
+}
+
 func TestUntrackedFolderErrors(t *testing.T) {
 	f := setupGit(t, true)
 	other := filepath.Join(f.home, "other")
 	mustT(t, os.MkdirAll(other, 0700))
 	chdir(t, other)
-	code, out, errOut := f.run("history")
+	code, out, errOut := f.run("log")
 	requireCodeT(t, 2, code, out, errOut)
 	if !strings.Contains(errOut, "not tracked") {
 		t.Fatalf("expected untracked error, got: %q", errOut)
@@ -207,7 +327,7 @@ func TestNonGitVaultErrors(t *testing.T) {
 	agents := filepath.Join(f.home, ".agents")
 	mustT(t, os.MkdirAll(agents, 0700))
 	chdir(t, agents)
-	code, out, errOut := f.run("history")
+	code, out, errOut := f.run("log")
 	requireCodeT(t, 2, code, out, errOut)
 	if !strings.Contains(errOut, "not inside a git repository") {
 		t.Fatalf("expected non-git error, got: %q", errOut)
@@ -221,7 +341,7 @@ func TestPluginDisabledHints(t *testing.T) {
 	agents := filepath.Join(f.home, ".agents")
 	mustT(t, os.MkdirAll(agents, 0700))
 	chdir(t, agents)
-	code, out, errOut := f.run("history")
+	code, out, errOut := f.run("log")
 	requireCodeT(t, 2, code, out, errOut)
 	if !strings.Contains(errOut, "requires the") {
 		t.Fatalf("expected activation hint, got: %q", errOut)

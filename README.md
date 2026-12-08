@@ -31,8 +31,10 @@ patterns = [
 | `track PATH` | Add a literal selection and capture that subtree transactionally. Directory exclusions remain effective. |
 | `forget PATH` | Remove scoped literal selections, add an exclusion when needed, and remove selected payloads in that subtree. Excluded payloads and their containing directories remain, as do installed files. |
 | `where` | Print the absolute vault path backing the current folder, so it can be consumed as `cd "$(sfm where)"`. The folder must be selected by the rules; otherwise it errors. |
-| `history [N]` | git plugin: list recent commits touching any file in the current folder; an optional `N` caps the count (default 20). |
+| `log [N]` | git plugin: list recent commits touching any file in the current folder; an optional `N` caps the count (default 20). |
 | `diff [A] [B]` | git plugin: compare the current folder between refs (`0` working tree, `1` HEAD, `2` HEAD~1, `N` HEAD~(N-1), or a commit SHA); `B` defaults to `0`, so a bare `diff` compares HEAD to the working tree. |
+| `show REF` | git plugin: show one commit narrowed to the current folder — its header plus the diff of files inside it, or a note when the commit does not change the folder. `REF` accepts a commit SHA, a ref name, or a token (`1` HEAD, `2` HEAD~1, `N` HEAD~(N-1)). |
+| `full REF` | git plugin: show one commit in full, without narrowing to the current folder. Only the vault must be inside a git repository; the current folder need not be tracked. |
 
 `--diff` shows changes from current destination content to desired content, with three context lines and binary summaries. New files show their entire text as added lines; deleted vault files show removed lines. Operations, permission changes, and link changes are printed without `--diff`. Colors are automatic on terminals and redirected output stays plain. Use `--color=always` (or `--color`) to force Git-style colors, `--color=never` to disable them, or `--color=auto` for the default. Color options require `--diff`.
 
@@ -44,7 +46,7 @@ The standalone content-preview `diff` command and `--json` preview are removed; 
 
 ## Plugins
 
-Plugins add opt-in commands without changing core behavior. The bundled `git` plugin adds `history` and `diff`, which scope git to the current folder inside the vault. Enable it with `[plugins] git = true` in the configuration or `SFM_PLUGIN_GIT=1` in the environment. Both commands require the vault to be inside a git repository and the current folder to be selected by the rules; otherwise they report an error and exit 2. The core SFM package stays git-independent, and the plugin only reads git history without mutating the vault.
+Plugins add opt-in commands without changing core behavior. The bundled `git` plugin adds `log`, `diff`, `show`, and `full`. `log`, `diff`, and `show` scope git to the current folder inside the vault; `full` shows a whole commit. Enable it with `[plugins] git = true` in the configuration or `SFM_PLUGIN_GIT=1` in the environment. `log`, `diff`, and `show` require the vault to be inside a git repository and the current folder to be selected by the rules; `full` only requires the vault to be inside a git repository. Otherwise they report an error and exit 2. The core SFM package stays git-independent, and the plugin only reads git history without mutating the vault.
 
 ## Selection and safety
 

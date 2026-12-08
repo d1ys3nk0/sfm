@@ -21,12 +21,14 @@ Commands:
   track PATH                Track and capture a file or directory
   forget PATH               Stop tracking a file or directory
   where                     Print the vault path backing the current folder
-  history [N]               git plugin: recent commits touching this folder
+  log [N]                   git plugin: recent commits touching this folder
   diff [A] [B]              git plugin: compare this folder between refs
+  show REF                  git plugin: one commit's changes in this folder
+  full REF                  git plugin: one commit's changes across the repo
 Options: --dry previews without writing; --diff adds content differences
          --force installs without asking; cannot combine --dry and --force
 Diff colors (with --diff): auto (default), always, never; --color means always
-Plugins: git adds history/diff; enable with [plugins] git = true or SFM_PLUGIN_GIT=1
+Plugins: git adds log/diff/show/full; enable with [plugins] git = true or SFM_PLUGIN_GIT=1
 Global options: --config FILE, --help, --version
 `
 
