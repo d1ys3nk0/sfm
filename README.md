@@ -30,6 +30,9 @@ patterns = [
 | `verify` | Check vault structure and supported filesystem types without inspecting installed files or capture selection. |
 | `track PATH` | Add a literal selection and capture that subtree transactionally. Directory exclusions remain effective. |
 | `forget PATH` | Remove scoped literal selections, add an exclusion when needed, and remove selected payloads in that subtree. Excluded payloads and their containing directories remain, as do installed files. |
+| `where` | Print the absolute vault path backing the current folder, so it can be consumed as `cd "$(sfm where)"`. The folder must be selected by the rules; otherwise it errors. |
+| `history [N]` | git plugin: list recent commits touching any file in the current folder; an optional `N` caps the count (default 20). |
+| `diff [A] [B]` | git plugin: compare the current folder between refs (`0` working tree, `1` HEAD, `2` HEAD~1, `N` HEAD~(N-1), or a commit SHA); `B` defaults to `0`, so a bare `diff` compares HEAD to the working tree. |
 
 `--diff` shows changes from current destination content to desired content, with three context lines and binary summaries. New files show their entire text as added lines; deleted vault files show removed lines. Operations, permission changes, and link changes are printed without `--diff`. Colors are automatic on terminals and redirected output stays plain. Use `--color=always` (or `--color`) to force Git-style colors, `--color=never` to disable them, or `--color=auto` for the default. Color options require `--diff`.
 
@@ -37,7 +40,11 @@ Installation collects every answer before applying one transaction. Answers are 
 
 Use `--config FILE` anywhere to select configuration. `--help` and `--version` work without configuration. Exit codes are 0 for successful operations and previews, 1 for verification findings, and 2 for errors.
 
-The standalone `diff` command and `--json` preview are removed. Replace comparison commands with `install --dry --diff` or `snapshot --dry --diff`; previews remain human-readable. There are no `--ask`, `--review`, or `-v` modes; ordinary installation asks automatically.
+The standalone content-preview `diff` command and `--json` preview are removed; use `install --dry --diff` or `snapshot --dry --diff` for previews. The optional git plugin adds a separate folder-scoped `diff` for comparing git refs (see [Plugins](#plugins)). There are no `--ask`, `--review`, or `-v` modes; ordinary installation asks automatically.
+
+## Plugins
+
+Plugins add opt-in commands without changing core behavior. The bundled `git` plugin adds `history` and `diff`, which scope git to the current folder inside the vault. Enable it with `[plugins] git = true` in the configuration or `SFM_PLUGIN_GIT=1` in the environment. Both commands require the vault to be inside a git repository and the current folder to be selected by the rules; otherwise they report an error and exit 2. The core SFM package stays git-independent, and the plugin only reads git history without mutating the vault.
 
 ## Selection and safety
 
@@ -55,7 +62,7 @@ Each operation compares the current source and destination directly. Snapshot an
 
 ## Configuration and locking
 
-Configuration defaults to `$XDG_CONFIG_HOME/sfm/config.toml`, or `~/.config/sfm/config.toml`. `vault` is required; `[targets].patterns` is an array of strings. Unknown configuration fields fail. Tracking edits preserve TOML comments and surrounding source formatting, and follow a configuration symlink to its real file.
+Configuration defaults to `$XDG_CONFIG_HOME/sfm/config.toml`, or `~/.config/sfm/config.toml`. `vault` is required; `[targets].patterns` is an array of strings; `[plugins]` optionally enables plugins such as `git`. Unknown configuration fields fail. Tracking edits preserve TOML comments and surrounding source formatting, and follow a configuration symlink to its real file.
 
 The mutation lock is stored at `$XDG_STATE_HOME/sfm/<vault-id>/lock`, or `~/.local/state/sfm/<vault-id>/lock`. The vault ID is the full lowercase SHA-256 of its canonical absolute path, without a trailing separator. Keep the lock directory owner-private. Concurrent mutations for the same vault are rejected; dry runs and verify create no lock files.
 

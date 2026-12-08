@@ -16,6 +16,9 @@ type Config struct {
 	Targets struct {
 		Patterns []string `toml:"patterns"`
 	} `toml:"targets"`
+	Plugins struct {
+		Git bool `toml:"git"`
+	} `toml:"plugins"`
 	home   string
 	rules  []rule
 	source string
@@ -297,6 +300,59 @@ func (c *Config) selected(name string, dir bool) bool {
 		value = r.include
 	}
 	return value
+}
+
+// MapToVault maps a source filesystem path to its vault-relative path using
+// "/" separators. Plugins use it to scope vault-relative operations.
+func (c *Config) MapToVault(sourcePath string) (string, error) {
+	abs, e := filepath.Abs(sourcePath)
+	if e != nil {
+		return "", e
+	}
+	rel, e := filepath.Rel(c.Vault, c.vaultPath(c.name(abs)))
+	if e != nil {
+		return "", e
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+// HasTrackedContent reports whether any selection rule captures content within
+// sourcePath. Plugins use it to reject folders SFM does not manage.
+func (c *Config) HasTrackedContent(sourcePath string) (bool, error) {
+	abs, e := filepath.Abs(sourcePath)
+	if e != nil {
+		return false, e
+	}
+	parts := strings.SplitN(c.name(abs), "/", 2)
+	if len(parts) != 2 {
+		return false, nil
+	}
+	ns, rel := parts[0], parts[1]
+	if rel == "" {
+		for _, r := range c.rules {
+			if r.include && r.ns == ns {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	for _, r := range c.rules {
+		if !r.include || r.ns != ns {
+			continue
+		}
+		if r.matches(rel, true) || r.matches(rel, false) {
+			return true, nil
+		}
+		if strings.HasPrefix(unescape(r.literal), rel+"/") {
+			return true, nil
+		}
+		if r.wildcard {
+			if prefix := wildcardPrefix(unescape(r.literal)); prefix == "" || strings.HasPrefix(rel, prefix) || strings.HasPrefix(prefix, rel) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // StateDir returns the private lock directory for a canonical vault path.

@@ -20,9 +20,13 @@ Commands:
   verify                    Check vault structure and supported types
   track PATH                Track and capture a file or directory
   forget PATH               Stop tracking a file or directory
+  where                     Print the vault path backing the current folder
+  history [N]               git plugin: recent commits touching this folder
+  diff [A] [B]              git plugin: compare this folder between refs
 Options: --dry previews without writing; --diff adds content differences
          --force installs without asking; cannot combine --dry and --force
 Diff colors (with --diff): auto (default), always, never; --color means always
+Plugins: git adds history/diff; enable with [plugins] git = true or SFM_PLUGIN_GIT=1
 Global options: --config FILE, --help, --version
 `
 
@@ -33,6 +37,23 @@ func Run(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	return code
+}
+
+// resolveConfigFile returns the configuration path to read, applying the
+// XDG/default fallback when the caller did not supply one.
+func resolveConfigFile(config string) (string, error) {
+	if config != "" {
+		return config, nil
+	}
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		h, e := os.UserHomeDir()
+		if e != nil {
+			return "", e
+		}
+		base = filepath.Join(h, ".config")
+	}
+	return filepath.Join(base, "sfm/config.toml"), nil
 }
 func runWithInput(args []string, in io.Reader, out io.Writer) (int, error) {
 	config := ""
@@ -80,8 +101,8 @@ func runWithInput(args []string, in io.Reader, out io.Writer) (int, error) {
 		return 0, nil
 	}
 	cmd := positional[0]
-	if cmd != "snapshot" && cmd != "install" && cmd != "verify" && cmd != "track" && cmd != "forget" {
-		return 2, fmt.Errorf("unknown command: %s", cmd)
+	if cmd != "snapshot" && cmd != "install" && cmd != "verify" && cmd != "track" && cmd != "forget" && cmd != "where" {
+		return runPluginCommand(cmd, positional[1:], config, out)
 	}
 	want := 1
 	if cmd == "track" || cmd == "forget" {
@@ -99,23 +120,19 @@ func runWithInput(args []string, in io.Reader, out io.Writer) (int, error) {
 	if force && cmd != "install" || dry && cmd != "snapshot" && cmd != "install" || showDiff && cmd != "snapshot" && cmd != "install" || dry && force {
 		return 2, fmt.Errorf("options are not valid for %s", cmd)
 	}
-	if config == "" {
-		base := os.Getenv("XDG_CONFIG_HOME")
-		if base == "" {
-			h, e := os.UserHomeDir()
-			if e != nil {
-				return 2, e
-			}
-			base = filepath.Join(h, ".config")
-		}
-		config = filepath.Join(base, "sfm/config.toml")
+	configFile, e := resolveConfigFile(config)
+	if e != nil {
+		return 2, e
 	}
-	c, e := readConfig(config)
+	c, e := readConfig(configFile)
 	if e != nil {
 		return 2, e
 	}
 	if cmd == "verify" {
 		return (&manager{c: c, out: out}).inspect()
+	}
+	if cmd == "where" {
+		return wherePath(c, out)
 	}
 	state, e := StateDir(c.Vault)
 	if e != nil {
@@ -288,4 +305,27 @@ func (c *Config) targetPath(value string) (string, error) {
 		return "", e
 	}
 	return p, nil
+}
+
+// wherePath prints the absolute vault path backing the current directory. The
+// folder must be selected by the configuration; otherwise it reports an error.
+// Only the path is written so callers can consume it with command substitution,
+// for example cd "$(sfm where)".
+func wherePath(c *Config, out io.Writer) (int, error) {
+	cwd, e := os.Getwd()
+	if e != nil {
+		return 2, e
+	}
+	if resolved, e := filepath.EvalSymlinks(cwd); e == nil {
+		cwd = resolved
+	}
+	tracked, e := c.HasTrackedContent(cwd)
+	if e != nil {
+		return 2, e
+	}
+	if !tracked {
+		return 2, fmt.Errorf("folder is not tracked by SFM: %s", cwd)
+	}
+	fmt.Fprintln(out, c.vaultPath(c.name(cwd)))
+	return 0, nil
 }

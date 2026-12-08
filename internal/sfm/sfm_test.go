@@ -481,3 +481,42 @@ func TestRemovedCommandsAndInvalidOptions(t *testing.T) {
 		requireCode(t, 2, c, o, e)
 	}
 }
+
+func TestWherePrintsVaultPath(t *testing.T) {
+	f := setup(t, "~/settings/")
+	dir := filepath.Join(f.home, "settings")
+	must(t, os.Mkdir(dir, 0750))
+	t.Chdir(dir)
+	c, o, e := f.run("where")
+	requireCode(t, 0, c, o, e)
+	if want := filepath.Join(f.vault, "settings") + "\n"; o != want {
+		t.Fatalf("where printed %q want %q", o, want)
+	}
+}
+
+func TestWhereParentOfTrackedFolder(t *testing.T) {
+	f := setup(t, "~/agents/skills/")
+	dir := filepath.Join(f.home, "agents")
+	must(t, os.Mkdir(dir, 0750))
+	t.Chdir(dir)
+	c, o, e := f.run("where")
+	requireCode(t, 0, c, o, e)
+	if want := filepath.Join(f.vault, "agents") + "\n"; o != want {
+		t.Fatalf("where printed %q want %q", o, want)
+	}
+}
+
+func TestWhereUntrackedFolder(t *testing.T) {
+	f := setup(t, "~/settings/")
+	dir := filepath.Join(f.home, "elsewhere")
+	must(t, os.Mkdir(dir, 0750))
+	t.Chdir(dir)
+	c, o, e := f.run("where")
+	requireCode(t, 2, c, o, e)
+	if !strings.Contains(e, "not tracked") {
+		t.Fatalf("unexpected error: %q", e)
+	}
+	if o != "" {
+		t.Fatalf("where wrote output on error: %q", o)
+	}
+}

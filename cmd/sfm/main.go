@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "github.com/d1ys3nk0/sfm/internal/gitext"
 	"github.com/d1ys3nk0/sfm/internal/sfm"
 	"os"
 )
